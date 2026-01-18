@@ -2,7 +2,7 @@
 A Flutter app that detects a plant's disease given a photo of an affected part of the plant.
 
 ## Visuals
-<img src="plant_disease_detector.gif" height="500">
+<img src="login_page.png" height="300">
 
 ## Installation
 A Flutter installation is required to run this project.
