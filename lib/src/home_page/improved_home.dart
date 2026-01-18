@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'dart:io';
 import '../../services/classify.dart';
+import '../../services/web_classifier.dart';
 import '../../services/auth_service.dart';
 import '../../models/user_model.dart';
 import 'models/disease_model.dart';
@@ -18,7 +20,8 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
   final classifier = Classifier();
   final ImagePicker imagePicker = ImagePicker();
 
-  File? _selectedImage;
+  XFile? _selectedImageXFile; // For web and native
+  File? _selectedImage; // For native only
   bool _isLoading = false;
   String? _prediction;
   double? _confidence;
@@ -45,7 +48,10 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
       final image = await imagePicker.pickImage(source: source);
       if (image != null) {
         setState(() {
-          _selectedImage = File(image.path);
+          _selectedImageXFile = image; // Store XFile for both platforms
+          if (!kIsWeb) {
+            _selectedImage = File(image.path); // Also store File for native
+          }
           _prediction = null;
           _confidence = null;
         });
@@ -56,7 +62,7 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
   }
 
   Future<void> _classifyImage() async {
-    if (_selectedImage == null) {
+    if (_selectedImageXFile == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select an image first')),
       );
@@ -66,20 +72,50 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
     setState(() => _isLoading = true);
 
     try {
-      final result = await classifier.classifyImage(_selectedImage!);
+      List? result;
+
+      if (kIsWeb) {
+        // Use web classifier for web platform
+        final webClassifier = WebClassifier();
+        result = await webClassifier.classifyImageWeb(_selectedImageXFile!);
+      } else {
+        // Use native classifier for mobile
+        result = await classifier.classifyImage(_selectedImage!);
+      }
 
       if (result != null && result.isNotEmpty) {
-        // Parse result from TFLite: [[diseaseName, confidence], ...]
-        final diseaseName = result[0][0]?.toString() ?? 'Unknown';
-        final confidence = (result[0][1] as double?) ?? 0.0;
+        // Parse result - handle both formats:
+        // Web: [{"label": "Tomato Early Blight", "confidence": 0.86}, ...]
+        // Native: [["Tomato Early Blight", 0.86], ...]
+
+        String diseaseName = 'Unknown';
+        double confidence = 0.0;
+
+        // Check if it's a Map (web format)
+        if (result[0] is Map) {
+          diseaseName = (result[0]['label'] as String?) ?? 'Unknown';
+          confidence = (result[0]['confidence'] as double?) ?? 0.0;
+        } else if (result[0] is List) {
+          // Native TFLite format
+          diseaseName = result[0][0]?.toString() ?? 'Unknown';
+          confidence = (result[0][1] as double?) ?? 0.0;
+        }
+
+        // Convert confidence from 0-1 to 0-100 if needed
+        if (confidence <= 1.0 && confidence > 0) {
+          confidence = confidence * 100;
+        }
 
         // Extract crop type from disease name (e.g., "Tomato Early Blight" -> "Tomato")
         final nameParts = diseaseName.split(' ');
         final cropType = nameParts.isNotEmpty ? nameParts[0] : 'Unknown';
 
+        print(
+            'DEBUG - Disease: $diseaseName, Confidence: $confidence, Crop: $cropType');
+
         // Create Disease object to get causes and solutions
         final disease =
-            Disease(name: diseaseName, imagePath: _selectedImage!.path);
+            Disease(name: diseaseName, imagePath: _selectedImageXFile!.path);
 
         setState(() {
           _prediction = diseaseName;
@@ -95,7 +131,7 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
             cropType: _cropType ?? 'Unknown',
             disease: _prediction ?? 'Unknown',
             confidence: _confidence ?? 0.0,
-            imagePath: _selectedImage!.path,
+            imagePath: _selectedImageXFile!.path,
             possibleCause: _cause ?? 'N/A',
             possibleSolution: _solution ?? 'N/A',
           );
@@ -107,6 +143,15 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
             const SnackBar(
               content: Text('Disease detected successfully!'),
               backgroundColor: Colors.green,
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not detect disease. Try another image.'),
+              backgroundColor: Colors.orange,
             ),
           );
         }
@@ -224,33 +269,41 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (_selectedImage == null)
+                  if (_selectedImageXFile == null)
                     Column(
                       children: [
                         Container(
                           height: 200,
                           decoration: BoxDecoration(
                             border: Border.all(
-                              color: const Color(0xFF2D5016),
-                              width: 2,
+                              color: const Color(0xFF1E7E34),
+                              width: 3,
                             ),
                             borderRadius: BorderRadius.circular(12),
-                            color: const Color(0xFF2D5016).withOpacity(0.05),
+                            color: const Color(0xFF1E7E34).withOpacity(0.1),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF1E7E34).withOpacity(0.2),
+                                blurRadius: 8,
+                                spreadRadius: 2,
+                              )
+                            ],
                           ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
                                 Icons.image_not_supported,
-                                size: 60,
-                                color: const Color(0xFF2D5016).withOpacity(0.5),
+                                size: 80,
+                                color: const Color(0xFF1E7E34),
                               ),
                               const SizedBox(height: 16),
                               const Text(
                                 'No image selected',
                                 style: TextStyle(
-                                  fontSize: 16,
-                                  color: Colors.grey,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1E7E34),
                                 ),
                               ),
                             ],
@@ -262,12 +315,16 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
                             Expanded(
                               child: ElevatedButton.icon(
                                 onPressed: () => _pickImage(ImageSource.camera),
-                                icon: const Icon(Icons.camera_alt),
-                                label: const Text('Camera'),
+                                icon: const Icon(Icons.camera_alt,
+                                    color: Colors.white),
+                                label: const Text('📷 Camera',
+                                    style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF2D5016),
+                                  backgroundColor: const Color(0xFF1E7E34),
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                      const EdgeInsets.symmetric(vertical: 14),
                                 ),
                               ),
                             ),
@@ -276,12 +333,16 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
                               child: ElevatedButton.icon(
                                 onPressed: () =>
                                     _pickImage(ImageSource.gallery),
-                                icon: const Icon(Icons.photo_library),
-                                label: const Text('Gallery'),
+                                icon: const Icon(Icons.photo_library,
+                                    color: Colors.white),
+                                label: const Text('🖼️ Gallery',
+                                    style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF1B3A0E),
+                                  backgroundColor: const Color(0xFF0D47A1),
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                      const EdgeInsets.symmetric(vertical: 14),
                                 ),
                               ),
                             ),
@@ -294,12 +355,29 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.file(
-                            _selectedImage!,
-                            height: 250,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
+                          child: kIsWeb
+                              ? Image.network(
+                                  _selectedImageXFile!.path,
+                                  height: 250,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Container(
+                                      height: 250,
+                                      width: double.infinity,
+                                      color: Colors.grey[300],
+                                      child: const Center(
+                                        child: Text('Failed to load image'),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : Image.file(
+                                  _selectedImage!,
+                                  height: 250,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                ),
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -307,14 +385,20 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
                             Expanded(
                               child: ElevatedButton(
                                 onPressed: () {
-                                  setState(() => _selectedImage = null);
+                                  setState(() {
+                                    _selectedImage = null;
+                                    _selectedImageXFile = null;
+                                  });
                                 },
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.grey,
+                                  backgroundColor: const Color(0xFFFF9800),
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                      const EdgeInsets.symmetric(vertical: 14),
                                 ),
-                                child: const Text('Change Image'),
+                                child: const Text('🔄 Change Image',
+                                    style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -332,14 +416,22 @@ class _ImprovedHomePageState extends State<ImprovedHomePage> {
                                                   Colors.white),
                                         ),
                                       )
-                                    : const Icon(Icons.search),
+                                    : const Icon(Icons.bug_report,
+                                        color: Colors.white),
                                 label: _isLoading
-                                    ? const Text('Analyzing...')
-                                    : const Text('Analyze'),
+                                    ? const Text('Analyzing...',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold))
+                                    : const Text('🔍 Analyze',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold)),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF2D5016),
+                                  backgroundColor: const Color(0xFFD32F2F),
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  disabledBackgroundColor: Colors.grey,
                                 ),
                               ),
                             ),
