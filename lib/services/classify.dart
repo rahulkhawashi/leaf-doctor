@@ -44,13 +44,26 @@ class Classifier {
   }
 
   Future<List?> classifyImage(File image) async {
-    var output = await Tflite.runModelOnImage(
-        path: image.path,
-        imageMean: 0.0,
-        imageStd: 255.0,
-        numResults: 2,
-        threshold: 0.2,
-        asynch: true);
-    return output;
+    try {
+      var output = await Tflite.runModelOnImage(
+          path: image.path,
+          imageMean: 0.0,
+          imageStd: 255.0,
+          numResults: 3,
+          threshold: 0.1,
+          asynch: true);
+
+      if (output == null || output.isEmpty) {
+        print("⚠ Model returned empty output");
+        return null;
+      }
+
+      print(
+          "✓ Classification successful: ${output[0]['label']} (confidence: ${output[0]['confidence']})");
+      return output;
+    } catch (e) {
+      print("❌ Error during classification: $e");
+      return null;
+    }
   }
 }

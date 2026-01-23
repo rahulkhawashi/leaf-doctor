@@ -65,7 +65,7 @@ class _HomeState extends State<Home> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                       content: Text(
-                          'Error: Could not process image. Please ensure the image shows a leaf clearly.')),
+                          '❌ Error: Could not process image. Please ensure the image shows a clear, well-lit plant leaf.')),
                 );
                 return;
               }
@@ -75,13 +75,22 @@ class _HomeState extends State<Home> {
 
               _confidence = result[0]['confidence'];
 
-              // Check confidence
-              if (_confidence > 0.8) {
+              print(
+                  "📊 Prediction: ${result[0]['label']} with confidence: $_confidence");
+
+              // Check confidence - lowered to 0.6 for better detection
+              if (_confidence > 0.6) {
                 // Set disease for Disease Service
                 _diseaseService.setDiseaseValue(_disease);
 
                 // Save disease
                 _hiveService.addDisease(_disease);
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                      content: Text(
+                          '✓ Detected: ${result[0]['label']} (${(_confidence * 100).toStringAsFixed(1)}%)')),
+                );
 
                 Navigator.restorablePushNamed(
                   context,
@@ -90,9 +99,9 @@ class _HomeState extends State<Home> {
               } else {
                 // Display unsure message
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                      content:
-                          Text('Low confidence. Please try another image.')),
+                  SnackBar(
+                      content: Text(
+                          '⚠ Low confidence (${(_confidence * 100).toStringAsFixed(1)}%). Please try another image with better lighting.')),
                 );
               }
             },
@@ -112,7 +121,7 @@ class _HomeState extends State<Home> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                       content: Text(
-                          'Error: Could not capture image. Please try again.')),
+                          '❌ Error: Could not capture image. Please ensure good lighting and try again.')),
                 );
                 return;
               }
@@ -122,13 +131,22 @@ class _HomeState extends State<Home> {
 
               _confidence = result[0]['confidence'];
 
-              // Check confidence
-              if (_confidence > 0.8) {
+              print(
+                  "📊 Prediction: ${result[0]['label']} with confidence: $_confidence");
+
+              // Check confidence - lowered to 0.6 for better detection
+              if (_confidence > 0.6) {
                 // Set disease for Disease Service
                 _diseaseService.setDiseaseValue(_disease);
 
                 // Save disease
                 _hiveService.addDisease(_disease);
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                      content: Text(
+                          '✓ Detected: ${result[0]['label']} (${(_confidence * 100).toStringAsFixed(1)}%)')),
+                );
 
                 Navigator.restorablePushNamed(
                   context,
@@ -137,9 +155,9 @@ class _HomeState extends State<Home> {
               } else {
                 // Display unsure message
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                      content:
-                          Text('Low confidence. Please try another image.')),
+                  SnackBar(
+                      content: Text(
+                          '⚠ Low confidence (${(_confidence * 100).toStringAsFixed(1)}%). Please try another image with better lighting.')),
                 );
               }
             },
